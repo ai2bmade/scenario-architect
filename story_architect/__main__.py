@@ -273,6 +273,36 @@ async def _handle_foundation_answer(message: Message, state: InterviewState) -> 
 async def _handle_workspace_text(message: Message, state: InterviewState, project_id: int) -> None:
     text = message.text.strip()
     normalized = text.replace(" ", "")
+    action = _menu_action(text)
+
+    if action == "split":
+        if state.active_piece:
+            await _start_split(message, project_id, state.active_piece)
+        else:
+            await message.answer("어느 조각부터 쪼갤까요? 예: 결부터, 1부터, 2.3부터")
+        return
+
+    if action == "select":
+        await message.answer("어느 조각으로 갈까요? 예: 결부터, 전으로 가자, 1.2로 가자")
+        return
+
+    if action == "revise":
+        piece = _find_piece(project_id, state.active_piece) if state.active_piece else None
+        if not piece:
+            await message.answer("어느 조각을 바꿀까요? 예: 1.2 수정, 결 수정")
+            return
+        state.mode = "awaiting_revision"
+        await message.answer(f"{piece['title']}을 어떻게 바꿀까요? 바꾸고 싶은 방향을 그대로 말해주세요.")
+        return
+
+    if action == "structure":
+        await message.answer(_structure_text(project_id))
+        await _send_next_menu(message, project_id, state.active_piece)
+        return
+
+    if action == "recommend":
+        await _recommend_next(message, project_id)
+        return
 
     if _wants_structure(text):
         await message.answer(_structure_text(project_id))
@@ -289,11 +319,7 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
         return
 
     if "추천" in normalized:
-        await _ai_conversation(
-            message,
-            project_id,
-            "현재 설계에서 다음에 어느 번호 조각을 쪼개거나 수정하면 좋을지 3가지로 추천해줘.",
-        )
+        await _recommend_next(message, project_id)
         return
 
     if "부터" in normalized:
@@ -415,8 +441,22 @@ async def _handle_revision_answer(message: Message, state: InterviewState) -> No
 
 
 async def _ai_conversation(message: Message, project_id: int, task: str) -> None:
-    await message.answer("좋아요. 지금까지의 설계를 기준으로 같이 생각해볼게요.")
-    result = await story_ai.generate(message.from_user.id, project_id, task)
+    await message.answer("좋아요. 방금 말한 의도를 설계에 어떻게 반영할지 먼저 잡아볼게요.")
+    result = await story_ai.generate(
+        message.from_user.id,
+        project_id,
+        (
+            "작가가 방금 한 말을 시나리오 설계 지시로 해석해라.\n\n"
+            f"작가의 말:\n{task}\n\n"
+            "반드시 다음 형식으로 답하라.\n"
+            "1. 반영 요약: 작가의 의도를 한두 문장으로 정리\n"
+            "2. 영향받는 조각: 어느 번호나 파트에 반영할지 제안\n"
+            "3. 장면화 제안: 설명 대사 없이 행동, 선택, 상황으로 보이게 제안\n"
+            "4. 컨시스턴시 경고: 모순 위험이 있으면 표시, 없으면 생략\n"
+            "5. 다음 질문: 지금 작가에게 물어봐야 할 가장 중요한 질문 1~2개\n\n"
+            "작가가 순서를 지정했다면 그 순서를 존중하고, 멋대로 기승전결 순서로 되돌아가지 마라."
+        ),
+    )
     db.add_section(project_id, "conversation", task[:80], result)
     for part in _chunk(result):
         await message.answer(part)
@@ -427,15 +467,24 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
 
 async def _send_next_menu(message: Message, project_id: int, active_piece: str = "") -> None:
     active = _find_piece(project_id, active_piece) if active_piece else None
-    active_line = f"\n현재 조각: {active['title']}" if active else ""
+    active_line = f"지금은 {active['title']}을 보고 있어요." if active else "아직 보고 있는 조각은 없어요."
     await message.answer(
-        f"다음 작업을 골라주세요.{active_line}\n\n"
-        "1. 현재 조각을 더 4개로 쪼개기\n"
-        "2. 다른 번호 조각 선택하기: 예) 4 또는 결\n"
-        "3. 수정하기: 예) 바꾸자 / 1.2 수정\n"
-        "4. 전체 구조 보기\n"
-        "5. 다음 추천 받기\n\n"
-        "그냥 아이디어를 말해도 제가 받아서 설계에 반영합니다."
+        f"{active_line}\n\n"
+        "이제 이렇게 말하면 돼요.\n"
+        "- 이 조각을 더 쪼개자\n"
+        "- 결부터 잡자 / 전으로 가자 / 1.2로 가자\n"
+        "- 이 장면을 더 위험하게 바꾸자\n"
+        "- 전체 구조 보여줘\n"
+        "- 다음에 뭘 물어봐야 할지 추천해줘\n\n"
+        "숫자만 보내도 이해하지만, 그냥 말로 지시하는 편이 더 정확합니다."
+    )
+
+
+async def _recommend_next(message: Message, project_id: int) -> None:
+    await _ai_conversation(
+        message,
+        project_id,
+        "현재 설계에서 다음에 어느 번호 조각을 쪼개거나 수정하면 좋을지 3가지로 추천해줘.",
     )
 
 
@@ -525,15 +574,31 @@ def _selector_from_text(text: str) -> str:
     return _keyword_to_number(text) or ""
 
 
+def _menu_action(text: str) -> str | None:
+    compact = text.strip().replace(".", "").replace("번", "")
+    return {
+        "1": "split",
+        "①": "split",
+        "2": "select",
+        "②": "select",
+        "3": "revise",
+        "③": "revise",
+        "4": "structure",
+        "④": "structure",
+        "5": "recommend",
+        "⑤": "recommend",
+    }.get(compact)
+
+
 def _keyword_to_number(text: str) -> str:
     compact = text.replace(" ", "")
-    if "기" in compact and not any(word in compact for word in ["전기", "동기"]):
+    if compact in {"기", "기부터", "기로", "기파트", "도입", "시작"}:
         return "1"
-    if "승" in compact:
+    if compact in {"승", "승부터", "승으로", "승파트", "전개"}:
         return "2"
-    if "전" in compact and not any(word in compact for word in ["전체", "이전"]):
+    if compact in {"전", "전부터", "전으로", "전파트", "전환"}:
         return "3"
-    if "결" in compact:
+    if compact in {"결", "결부터", "결로", "결파트", "결말", "엔딩"}:
         return "4"
     return ""
 
