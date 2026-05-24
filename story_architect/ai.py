@@ -14,6 +14,8 @@ Core rules:
 - Track contradictions in body injury, age, motivation, location, time, relationships, props, secrets, and promises.
 - Write in Korean screenplay planning language, concise but vivid.
 - Prefer design bullets and sceneable actions over essay-like explanation.
+- When splitting structure, use 4-part nested design unless the writer asks otherwise.
+- If you find a continuity risk, mark it under "컨시스턴시 경고".
 """
 
 
@@ -27,10 +29,10 @@ class StoryAI:
     async def generate(self, owner_id: int, project_id: int, task: str) -> str:
         project = self.db.get_project(project_id, owner_id)
         if not project:
-            return "프로젝트를 찾지 못했어."
+            return "프로젝트를 찾지 못했어요."
         context = self._context(project_id)
         if not self.client:
-            return self._fallback(task, context)
+            return self._fallback(task)
         response = await self.client.responses.create(
             model=self.model,
             instructions=SYSTEM_PROMPT,
@@ -50,11 +52,10 @@ class StoryAI:
                 chunks.append(f"- {note['note_type']}: {note['body']}")
         return "\n\n".join(chunks)
 
-    def _fallback(self, task: str, context: str) -> str:
+    def _fallback(self, task: str) -> str:
         return (
-            "OPENAI_API_KEY가 아직 없어 초안 생성은 비활성 상태야.\n\n"
-            "지금 저장된 설계를 기준으로 다음 요청을 준비했어:\n"
+            "OPENAI_API_KEY가 아직 없어 초안 생성은 비활성 상태예요.\n\n"
+            "지금 저장된 설계를 기준으로 다음 요청을 준비했어요.\n"
             f"{task}\n\n"
-            "API 키를 넣으면 여기서 바로 구조/캐릭터/복선 초안을 생성할 수 있어."
+            "API 키를 넣으면 여기서 바로 구조, 캐릭터, 복선 초안을 생성할 수 있어요."
         )
-
