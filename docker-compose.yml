@@ -1,0 +1,16 @@
+services:
+  story-architect-bot:
+    build: .
+    restart: unless-stopped
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      ALLOWED_TELEGRAM_IDS: ${ALLOWED_TELEGRAM_IDS}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1}
+      DATABASE_PATH: ${DATABASE_PATH:-/app/data/story_architect.sqlite3}
+    volumes:
+      - story-architect-data:/app/data
+
+volumes:
+  story-architect-data:
+
