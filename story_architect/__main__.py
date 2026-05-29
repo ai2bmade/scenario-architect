@@ -732,10 +732,12 @@ def _find_piece(project_id: int, selector: str) -> dict[str, str] | None:
 
 def _piece_mentioned_in_text(project_id: int, text: str) -> dict[str, str] | None:
     compact = text.replace(" ", "")
+    if "기승전결" in compact:
+        return None
     candidates = []
     for piece in _pieces(project_id):
         label = piece["label"].replace(" ", "")
-        if label and label in compact:
+        if len(label) >= 2 and label in compact:
             candidates.append(piece)
     if not candidates:
         return None
