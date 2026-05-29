@@ -756,9 +756,12 @@ def _selector_from_text(text: str) -> str:
     stripped = text.strip()
     if stripped.isdigit():
         return ""
-    match = re.search(r"\d+(?:\.\d+)*", text)
+    match = re.search(r"\d+\.\d+(?:\.\d+)*", text)
     if match:
         return match.group(0)
+    act_match = re.search(r"([1-4])\s*(?:막|파트|부)\b", text)
+    if act_match:
+        return act_match.group(1)
     return _keyword_to_number(text) or ""
 
 
@@ -775,13 +778,13 @@ def _menu_action(text: str) -> str | None:
 
 def _keyword_to_number(text: str) -> str:
     compact = text.replace(" ", "")
-    if compact in {"기", "기부터", "기로", "기파트", "도입", "시작"}:
+    if compact in {"기", "기부터", "기로", "기파트", "기막", "1막", "도입", "시작"}:
         return "1"
-    if compact in {"승", "승부터", "승으로", "승파트", "전개"}:
+    if compact in {"승", "승부터", "승으로", "승파트", "승막", "2막", "전개"}:
         return "2"
-    if compact in {"전", "전부터", "전으로", "전파트", "전환"}:
+    if compact in {"전", "전부터", "전으로", "전파트", "전막", "3막", "전환"}:
         return "3"
-    if compact in {"결", "결부터", "결로", "결파트", "결말", "엔딩"}:
+    if compact in {"결", "결부터", "결로", "결파트", "결막", "4막", "결말", "엔딩"}:
         return "4"
     return ""
 
