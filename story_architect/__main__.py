@@ -461,7 +461,6 @@ async def _write_scene_draft(message: Message, project_id: int, selector: str, r
         project_id=project_id,
         active_piece=piece["number"],
     )
-    await message.answer(f"좋아요. {piece['title']}을 실제 시나리오 장면으로 써볼게요.")
     result = await story_ai.generate(
         message.from_user.id,
         project_id,
@@ -476,6 +475,8 @@ async def _write_scene_draft(message: Message, project_id: int, selector: str, r
             "- 장면 제목, 지문, 행동, 짧은 대사를 포함한다.\n"
             "- 인물의 성격과 감정은 설명하지 말고 행동과 선택으로 보여준다.\n"
             "- 대사는 과하게 설명하지 않고 서브텍스트를 둔다.\n"
+            "- 극단적인 상징, 기적, 저주, 천사/악마식 대비보다 생활감 있는 작은 사건과 미묘한 감정 변화를 우선한다.\n"
+            "- 제3자에게는 사소해 보이지만 인물에게는 크게 남는 일을 장면의 엔진으로 쓴다.\n"
             "- 장면 끝에는 다음 장면으로 넘어가고 싶게 만드는 변화나 압박을 둔다.\n"
             "- 정보가 부족해도 멈추지 말고 합리적인 초안을 쓴 뒤, 마지막에 '작가 확인 질문' 1~2개만 붙인다."
         ),
@@ -518,7 +519,6 @@ async def _handle_split_answer(message: Message, state: InterviewState) -> None:
         return
 
     if text in {"초안", "제안", "먼저 써줘"}:
-        await message.answer(f"{piece['title']}의 4분할 초안을 만들고 있어요.")
         text = await story_ai.generate(
             message.from_user.id,
             project_id,
@@ -560,7 +560,6 @@ async def _handle_revision_answer(message: Message, state: InterviewState) -> No
         await message.answer("수정할 조각을 찾지 못했어요.")
         return
     request = message.text.strip()
-    await message.answer(f"{piece['title']} 수정안을 만들고 있어요.")
     result = await story_ai.generate(
         message.from_user.id,
         project_id,
@@ -594,10 +593,13 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
     macro_note = (
         "사용자와는 챗봇처럼 자연스럽게 대화한다. 매번 사용법 메뉴를 붙이지 말고, 지금 요청에 직접 답한다.\n"
         "사용자가 장면을 써달라고 하거나 '계속', '이어 써', '방금 것 더'처럼 말하면 실제 원고를 쓴다. 설계 설명만 하고 멈추지 않는다.\n"
+        "'만들고 있어요', '수정안을 만들고 있어요' 같은 상태 알림 문장으로 시작하지 않는다.\n"
         "답변 뒤에 번호 메뉴나 사용법 안내를 붙이지 않는다.\n"
         "중요: 기/승/전/결은 단일 장면이 아니라 각각 20개 안팎의 장면 슬롯으로 이루어진 큰 막이다.\n"
         "'기 써줘'는 1.1~1.20 전체 구조를 설계하거나 수정하라는 뜻으로 해석하고, 한 장면처럼 쓰지 마라.\n"
+        "'기승전결 요약', '큰 구조', '전체 흐름' 요청은 4개 장면으로 쓰지 말고, 각 막의 20개 슬롯 또는 큰 덩어리별 흐름으로 답한다.\n"
         "개별 장면은 1.7 같은 번호로 다룬다. 먼저 큰 슬롯을 잡고, 필요할 때 그 슬롯을 4개로 더 쪼갠다.\n\n"
+        "톤: 극단적인 선악, 기적, 저주, 천사/악마 같은 상징 대비를 피하고 현실적인 작은 사건과 생활감 있는 갈등을 우선한다.\n\n"
     )
     result = await story_ai.generate(
         message.from_user.id,
@@ -612,6 +614,7 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
             "- 필요하면 영향받는 조각, 장면화 제안, 컨시스턴시 경고를 자연스럽게 섞는다.\n"
             "- 매번 번호 목록으로 길게 쓰지 않는다.\n"
             "- 사용법 메뉴를 붙이지 않는다.\n"
+            "- 사용자가 숫자 하나만 말했다고 해서 자동으로 기/승/전/결 중 하나로 이동했다고 단정하지 않는다.\n"
             "- 마지막에는 다음에 같이 정할 질문 1개만 짧게 붙인다.\n\n"
             "작가가 순서를 지정했다면 그 순서를 존중하고, 멋대로 기승전결 순서로 되돌아가지 마라."
         ),
@@ -750,6 +753,9 @@ def _child_numbers(parent: str) -> list[str]:
 
 
 def _selector_from_text(text: str) -> str:
+    stripped = text.strip()
+    if stripped.isdigit():
+        return ""
     match = re.search(r"\d+(?:\.\d+)*", text)
     if match:
         return match.group(0)
@@ -759,15 +765,10 @@ def _selector_from_text(text: str) -> str:
 def _menu_action(text: str) -> str | None:
     compact = text.strip().replace(".", "").replace("번", "")
     return {
-        "1": "split",
         "①": "split",
-        "2": "select",
         "②": "select",
-        "3": "revise",
         "③": "revise",
-        "4": "structure",
         "④": "structure",
-        "5": "recommend",
         "⑤": "recommend",
     }.get(compact)
 
@@ -790,7 +791,7 @@ def _wants_split(text: str) -> bool:
 
 
 def _wants_change(text: str) -> bool:
-    return any(word in text for word in ["바꾸", "수정", "고치", "다시", "아니야", "변경"])
+    return any(word in text for word in ["바꾸", "수정", "고치", "아니야", "변경"])
 
 
 def _wants_scene_draft(text: str) -> bool:
