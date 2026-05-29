@@ -38,6 +38,99 @@ ROOT_PIECES = [
     ("4", "결"),
 ]
 
+BEATS_PER_ACT = 20
+
+ACT_SLOT_LABELS = {
+    "1": [
+        "오프닝 이미지",
+        "일상 세계",
+        "주인공의 겉 욕망",
+        "결핍이 행동으로 드러나는 순간",
+        "핵심 관계의 첫 마찰",
+        "방해 세력의 그림자",
+        "사건의 작은 씨앗",
+        "거절 또는 회피",
+        "작은 선택",
+        "선택의 첫 대가",
+        "복선이 될 물건/약속",
+        "조력자 또는 반대자의 등장",
+        "공적 압박",
+        "사적 상처",
+        "가짜 탈출구",
+        "문이 닫히는 순간",
+        "첫 계획",
+        "첫 계획의 균열",
+        "막 전환 선택",
+        "돌아갈 수 없는 진입",
+    ],
+    "2": [
+        "새 규칙 적응",
+        "첫 작은 성공",
+        "성공의 비용",
+        "관계의 오해",
+        "빌런의 압박 강화",
+        "복선의 두 번째 노출",
+        "주인공의 잘못된 전략",
+        "위기에서 더 깊은 위기",
+        "동맹의 조건",
+        "내적 결핍의 반복",
+        "공개적 실패",
+        "사적 고립",
+        "예상 밖 도움",
+        "더 큰 선택",
+        "선택의 부작용",
+        "관계 균열",
+        "중간 반전",
+        "새 목표",
+        "숨겨진 진실의 힌트",
+        "승에서 전으로 넘어가는 덫",
+    ],
+    "3": [
+        "판이 뒤집히는 사건",
+        "믿음의 붕괴",
+        "빌런의 우위",
+        "주인공의 최악 선택",
+        "관계 단절",
+        "복선의 의미 변화",
+        "숨겨진 상처 폭발",
+        "도망칠수록 좁아지는 길",
+        "조력자의 한계",
+        "잘못된 승리",
+        "가장 큰 손실",
+        "진실의 조각",
+        "주인공의 자기 인식",
+        "대가를 감수하는 선택",
+        "마지막 계획의 씨앗",
+        "계획 준비",
+        "빌런과 정면 충돌 직전",
+        "돌아온 복선",
+        "결정적 희생 또는 포기",
+        "결로 넘어가는 마지막 문",
+    ],
+    "4": [
+        "최종 국면 진입",
+        "마지막 장애물",
+        "주인공의 변화가 행동으로 드러남",
+        "빌런의 마지막 유혹/공격",
+        "관계의 회복 또는 결별",
+        "복선 회수 1",
+        "복선 회수 2",
+        "예상 밖 해결 장치",
+        "최종 선택",
+        "선택의 즉각적 결과",
+        "숨겨진 감정의 표면화",
+        "빌런의 결말",
+        "조력자/주변 인물의 결산",
+        "주제의 행동적 증명",
+        "감정의 정점",
+        "후폭풍",
+        "새로운 균형",
+        "오프닝과 대응되는 이미지",
+        "관객에게 남길 질문",
+        "엔딩 이미지",
+    ],
+}
+
 FOUNDATION_STEPS = [
     ("title", "어떤 글을 쓰고 싶으신가요? 먼저 가제목을 주세요."),
     ("genre_tone", "장르와 톤은 어떤 쪽인가요? 예: 로맨틱 코미디, 미스터리 멜로, 휴먼 드라마."),
@@ -65,7 +158,7 @@ HELP = """Story Architect
 /ask 요청 - 현재 설계를 바탕으로 AI와 상의
 /export - 전체 설계 복사본 보기
 
-대화 중에는 "결부터", "1.2 쪼개기", "바꾸자", "전체 구조", "다음 추천"처럼 말해도 됩니다.
+평소에는 명령어 없이 그냥 말하면 됩니다. 예: 1.2 장면 이어 써줘, 방금 장면을 더 차갑게 바꿔줘.
 """
 
 
@@ -116,8 +209,10 @@ async def use_project(message: Message) -> None:
         return
     current_projects[message.from_user.id] = project_id
     interviews[message.from_user.id] = InterviewState(mode="workspace", project_id=project_id)
-    await message.answer(f"현재 프로젝트: #{project_id} {project['title']}")
-    await _send_next_menu(message, project_id)
+    await message.answer(
+        f"현재 프로젝트: #{project_id} {project['title']}\n\n"
+        "이제 그냥 대화하듯이 이어가면 돼요."
+    )
 
 
 @router.message(Command("plan"))
@@ -128,12 +223,10 @@ async def plan(message: Message) -> None:
     if not project_id:
         await _ask_for_project(message)
         return
-    _ensure_root_pieces(project_id)
-    interviews[message.from_user.id] = InterviewState(mode="workspace", project_id=project_id)
+    _ensure_story_grid(project_id)
+    interviews[message.from_user.id] = InterviewState(mode="workspace", project_id=project_id, active_piece="1.1")
     await message.answer(
-        "기승전결 작업판을 만들었어요.\n\n"
-        "어느 조각부터 설계할까요?\n"
-        "예: 결부터 / 기부터 / 3 쪼개기 / 4 쪼개기 / 전체 구조"
+        "기/승/전/결을 각각 20개 장면 슬롯으로 깔았어요. 이제 1.1부터 실제 장면으로 내려가며 같이 쓰면 됩니다."
     )
 
 
@@ -145,8 +238,8 @@ async def status(message: Message) -> None:
     if not project_id:
         await _ask_for_project(message)
         return
-    _ensure_root_pieces(project_id)
-    await message.answer(_structure_text(project_id))
+    _ensure_story_grid(project_id)
+    await _send_structure(message, project_id)
 
 
 @router.message(Command("split"))
@@ -215,7 +308,7 @@ async def free_text(message: Message) -> None:
         await message.answer("작품을 시작하려면 /start 를 보내주세요.")
         return
 
-    _ensure_root_pieces(project_id)
+    _ensure_story_grid(project_id)
     if not state:
         state = InterviewState(mode="workspace", project_id=project_id)
         interviews[message.from_user.id] = state
@@ -261,13 +354,12 @@ async def _handle_foundation_answer(message: Message, state: InterviewState) -> 
         if body:
             db.add_section(project_id, section_type, title, body)
 
-    _ensure_root_pieces(project_id)
-    interviews[user_id] = InterviewState(mode="workspace", project_id=project_id)
+    _ensure_story_grid(project_id)
+    interviews[user_id] = InterviewState(mode="workspace", project_id=project_id, active_piece="1.1")
     await message.answer(
         f"프로젝트를 만들었어요. #{project_id} {state.data['title']}\n\n"
-        "이제 인터뷰를 이어가며 전체를 번호 조각으로 나눠갈게요."
+        "기/승/전/결을 각각 20개 장면 슬롯으로 깔았어요. 이제 챗봇처럼 같이 쓰면 됩니다."
     )
-    await _send_next_menu(message, project_id)
 
 
 async def _handle_workspace_text(message: Message, state: InterviewState, project_id: int) -> None:
@@ -296,8 +388,7 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
         return
 
     if action == "structure":
-        await message.answer(_structure_text(project_id))
-        await _send_next_menu(message, project_id, state.active_piece)
+        await _send_structure(message, project_id)
         return
 
     if action == "recommend":
@@ -305,8 +396,7 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
         return
 
     if _wants_structure(text):
-        await message.answer(_structure_text(project_id))
-        await _send_next_menu(message, project_id, state.active_piece)
+        await _send_structure(message, project_id)
         return
 
     if _wants_change(text):
@@ -322,13 +412,21 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
         await _recommend_next(message, project_id)
         return
 
+    if _wants_scene_draft(text):
+        selector = _selector_from_text(text) or state.active_piece
+        await _write_scene_draft(message, project_id, selector, text)
+        return
+
+    if _wants_continue_draft(text) and state.active_piece:
+        await _write_scene_draft(message, project_id, state.active_piece, text)
+        return
+
     if "부터" in normalized:
         selector = _selector_from_text(text)
         piece = _find_piece(project_id, selector)
         if piece:
             state.active_piece = piece["number"]
-            await message.answer(f"좋아요. {piece['title']}부터 잡아볼게요.")
-            await _send_next_menu(message, project_id, state.active_piece)
+            await message.answer(f"좋아요. {piece['title']}부터 잡아볼게요. 계속 말해 주세요.")
             return
 
     if _wants_split(text):
@@ -339,11 +437,52 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
     piece = _find_piece(project_id, _selector_from_text(text))
     if piece:
         state.active_piece = piece["number"]
-        await message.answer(f"{piece['title']}을 선택했어요.")
-        await _send_next_menu(message, project_id, state.active_piece)
+        await message.answer(f"{piece['title']}을 선택했어요. 이 조각을 어떻게 다듬을까요?")
         return
 
     await _ai_conversation(message, project_id, text)
+
+
+async def _write_scene_draft(message: Message, project_id: int, selector: str, request: str) -> None:
+    piece = _find_piece(project_id, selector)
+    if not piece:
+        await message.answer("어느 장면을 쓸까요? 예: 1.1 장면 써줘, 지금 장면 대사까지 써줘")
+        return
+
+    if "." not in piece["number"]:
+        await message.answer(
+            f"{piece['title']}은 큰 막이에요. 실제 원고는 1.1 같은 장면 번호로 쓰는 편이 좋아요.\n"
+            f"예: {piece['number']}.1 장면 써줘"
+        )
+        return
+
+    interviews[message.from_user.id] = InterviewState(
+        mode="workspace",
+        project_id=project_id,
+        active_piece=piece["number"],
+    )
+    await message.answer(f"좋아요. {piece['title']}을 실제 시나리오 장면으로 써볼게요.")
+    result = await story_ai.generate(
+        message.from_user.id,
+        project_id,
+        (
+            "아래 번호 조각을 실제 시나리오 원고 초안으로 작성해라. 설계 조언이나 질문으로 끝내지 말고, "
+            "작가가 바로 복사해 고칠 수 있는 장면 본문을 써라.\n\n"
+            f"장면 번호와 제목: {piece['title']}\n"
+            f"현재 설계 내용:\n{piece['body']}\n\n"
+            f"작가의 추가 지시:\n{request}\n\n"
+            "작성 규칙:\n"
+            "- 한국 시나리오 문체로 쓴다.\n"
+            "- 장면 제목, 지문, 행동, 짧은 대사를 포함한다.\n"
+            "- 인물의 성격과 감정은 설명하지 말고 행동과 선택으로 보여준다.\n"
+            "- 대사는 과하게 설명하지 않고 서브텍스트를 둔다.\n"
+            "- 장면 끝에는 다음 장면으로 넘어가고 싶게 만드는 변화나 압박을 둔다.\n"
+            "- 정보가 부족해도 멈추지 말고 합리적인 초안을 쓴 뒤, 마지막에 '작가 확인 질문' 1~2개만 붙인다."
+        ),
+    )
+    db.add_section(project_id, "draft", f"{piece['title']} 장면 원고", result)
+    for part in _chunk(result):
+        await message.answer(part)
 
 
 async def _start_split(message: Message, project_id: int, selector: str) -> None:
@@ -355,6 +494,7 @@ async def _start_split(message: Message, project_id: int, selector: str) -> None
     interviews[message.from_user.id] = state
     await message.answer(
         f"{piece['title']}을 다시 4개 조각으로 나눌게요.\n\n"
+        "기/승/전/결 같은 큰 막은 이미 20개 슬롯이 있으니, 보통은 1.7 같은 개별 슬롯을 더 쪼개면 좋아요.\n"
         "직접 4줄로 써도 되고, '초안'이라고 보내면 제가 먼저 제안할게요.\n"
         "중간에 마음이 바뀌면 '바꾸자'라고 말해도 됩니다."
     )
@@ -404,8 +544,10 @@ async def _handle_split_answer(message: Message, state: InterviewState) -> None:
         project_id=project_id,
         active_piece=child_numbers[0],
     )
-    await message.answer(f"{piece['title']}을 {', '.join(child_numbers)}로 쪼갰어요.")
-    await _send_next_menu(message, project_id, child_numbers[0])
+    await message.answer(
+        f"{piece['title']}을 {', '.join(child_numbers)}로 쪼갰어요. "
+        f"이제 {child_numbers[0]}부터 쓰거나, 원하는 번호로 바로 이동할 수 있어요."
+    )
 
 
 async def _handle_revision_answer(message: Message, state: InterviewState) -> None:
@@ -429,7 +571,8 @@ async def _handle_revision_answer(message: Message, state: InterviewState) -> No
             "수정 이유와 컨시스턴시 경고가 있으면 함께 적어라."
         ),
     )
-    db.add_section(project_id, "revision", f"{piece['title']} 수정안", result)
+    db.update_section_body(int(piece["id"]), result)
+    db.add_section(project_id, "revision", f"{piece['title']} 수정 기록", result)
     interviews[message.from_user.id] = InterviewState(
         mode="workspace",
         project_id=project_id,
@@ -437,32 +580,45 @@ async def _handle_revision_answer(message: Message, state: InterviewState) -> No
     )
     for part in _chunk(result):
         await message.answer(part)
-    await _send_next_menu(message, project_id, piece["number"])
 
 
 async def _ai_conversation(message: Message, project_id: int, task: str) -> None:
-    await message.answer("좋아요. 방금 말한 의도를 설계에 어떻게 반영할지 먼저 잡아볼게요.")
+    state = interviews.get(message.from_user.id)
+    active_piece = _find_piece(project_id, state.active_piece) if state and state.active_piece else None
+    active_note = ""
+    if active_piece:
+        active_note = (
+            f"현재 작업 위치: {active_piece['title']}\n"
+            f"현재 조각 내용:\n{active_piece['body']}\n\n"
+        )
+    macro_note = (
+        "사용자와는 챗봇처럼 자연스럽게 대화한다. 매번 사용법 메뉴를 붙이지 말고, 지금 요청에 직접 답한다.\n"
+        "사용자가 장면을 써달라고 하거나 '계속', '이어 써', '방금 것 더'처럼 말하면 실제 원고를 쓴다. 설계 설명만 하고 멈추지 않는다.\n"
+        "답변 뒤에 번호 메뉴나 사용법 안내를 붙이지 않는다.\n"
+        "중요: 기/승/전/결은 단일 장면이 아니라 각각 20개 안팎의 장면 슬롯으로 이루어진 큰 막이다.\n"
+        "'기 써줘'는 1.1~1.20 전체 구조를 설계하거나 수정하라는 뜻으로 해석하고, 한 장면처럼 쓰지 마라.\n"
+        "개별 장면은 1.7 같은 번호로 다룬다. 먼저 큰 슬롯을 잡고, 필요할 때 그 슬롯을 4개로 더 쪼갠다.\n\n"
+    )
     result = await story_ai.generate(
         message.from_user.id,
         project_id,
         (
+            macro_note +
+            active_note +
             "작가가 방금 한 말을 시나리오 설계 지시로 해석해라.\n\n"
             f"작가의 말:\n{task}\n\n"
-            "반드시 다음 형식으로 답하라.\n"
-            "1. 반영 요약: 작가의 의도를 한두 문장으로 정리\n"
-            "2. 영향받는 조각: 어느 번호나 파트에 반영할지 제안\n"
-            "3. 장면화 제안: 설명 대사 없이 행동, 선택, 상황으로 보이게 제안\n"
-            "4. 컨시스턴시 경고: 모순 위험이 있으면 표시, 없으면 생략\n"
-            "5. 다음 질문: 지금 작가에게 물어봐야 할 가장 중요한 질문 1~2개\n\n"
+            "답변 방식:\n"
+            "- 사용자의 말에 직접 답한다.\n"
+            "- 필요하면 영향받는 조각, 장면화 제안, 컨시스턴시 경고를 자연스럽게 섞는다.\n"
+            "- 매번 번호 목록으로 길게 쓰지 않는다.\n"
+            "- 사용법 메뉴를 붙이지 않는다.\n"
+            "- 마지막에는 다음에 같이 정할 질문 1개만 짧게 붙인다.\n\n"
             "작가가 순서를 지정했다면 그 순서를 존중하고, 멋대로 기승전결 순서로 되돌아가지 마라."
         ),
     )
     db.add_section(project_id, "conversation", task[:80], result)
     for part in _chunk(result):
         await message.answer(part)
-    state = interviews.get(message.from_user.id)
-    active = state.active_piece if state else ""
-    await _send_next_menu(message, project_id, active)
 
 
 async def _send_next_menu(message: Message, project_id: int, active_piece: str = "") -> None:
@@ -471,6 +627,8 @@ async def _send_next_menu(message: Message, project_id: int, active_piece: str =
     await message.answer(
         f"{active_line}\n\n"
         "이제 이렇게 말하면 돼요.\n"
+        "- 이 장면을 실제 원고로 써줘\n"
+        "- 1.7 장면을 대사까지 써줘\n"
         "- 이 조각을 더 쪼개자\n"
         "- 결부터 잡자 / 전으로 가자 / 1.2로 가자\n"
         "- 이 장면을 더 위험하게 바꾸자\n"
@@ -478,6 +636,11 @@ async def _send_next_menu(message: Message, project_id: int, active_piece: str =
         "- 다음에 뭘 물어봐야 할지 추천해줘\n\n"
         "숫자만 보내도 이해하지만, 그냥 말로 지시하는 편이 더 정확합니다."
     )
+
+
+async def _send_structure(message: Message, project_id: int) -> None:
+    for part in _chunk(_structure_text(project_id)):
+        await message.answer(part)
 
 
 async def _recommend_next(message: Message, project_id: int) -> None:
@@ -502,14 +665,33 @@ async def _ask_for_project(message: Message) -> None:
 def _ensure_root_pieces(project_id: int) -> None:
     existing = {_parse_piece_title(row["title"])[0] for row in db.sections(project_id, ["piece"])}
     root_bodies = {
-        "1": "기: 인물의 욕망, 결핍, 관계, 세계의 규칙을 행동으로 보여주는 구간.",
-        "2": "승: 주인공이 벗어나려 할수록 더 큰 위기와 선택으로 들어가는 구간.",
-        "3": "전: 관계와 복선이 뒤집히고, 주인공의 결핍이 가장 큰 대가를 만드는 구간.",
-        "4": "결: 미리 심은 복선과 선택으로 결말의 감정을 회수하는 구간.",
+        "1": "기: 1.1~1.20으로 이루어진 큰 막. 인물의 욕망, 결핍, 관계, 세계의 규칙을 행동으로 보여준다.",
+        "2": "승: 2.1~2.20으로 이루어진 큰 막. 벗어나려 할수록 더 큰 위기와 선택으로 들어간다.",
+        "3": "전: 3.1~3.20으로 이루어진 큰 막. 관계와 복선이 뒤집히고 결핍의 대가가 커진다.",
+        "4": "결: 4.1~4.20으로 이루어진 큰 막. 미리 심은 복선과 선택으로 결말의 감정을 회수한다.",
     }
     for number, label in ROOT_PIECES:
         if number not in existing:
             db.add_section(project_id, "piece", f"{number}. {label}", root_bodies[number])
+
+
+def _ensure_story_grid(project_id: int) -> None:
+    _ensure_root_pieces(project_id)
+    existing = {_parse_piece_title(row["title"])[0] for row in db.sections(project_id, ["piece"])}
+    act_labels = dict(ROOT_PIECES)
+    for act_number, labels in ACT_SLOT_LABELS.items():
+        act_label = act_labels[act_number]
+        for index, label in enumerate(labels, start=1):
+            number = f"{act_number}.{index}"
+            if number not in existing:
+                db.add_section(project_id, "piece", f"{number}. {label}", _slot_body(act_label, index, label))
+
+
+def _slot_body(act_label: str, index: int, label: str) -> str:
+    return (
+        f"{act_label}의 {index}번째 장면 슬롯: {label}.\n"
+        "아직 확정 장면이 아니라 설계 칸입니다. 인물의 행동, 선택, 상황, 복선, 위기 심화를 인터뷰로 채워 넣으세요."
+    )
 
 
 def _pieces(project_id: int) -> list[dict[str, str]]:
@@ -544,7 +726,7 @@ def _structure_text(project_id: int) -> str:
     pieces = _pieces(project_id)
     if not pieces:
         return "아직 번호 조각이 없어요. /plan 으로 시작해 주세요."
-    lines = ["현재 구조:"]
+    lines = ["현재 구조 (기/승/전/결, 각 20개 장면 슬롯):"]
     for piece in pieces:
         indent = "  " * (piece["number"].count("."))
         first = piece["body"].splitlines()[0] if piece["body"] else ""
@@ -609,6 +791,31 @@ def _wants_split(text: str) -> bool:
 
 def _wants_change(text: str) -> bool:
     return any(word in text for word in ["바꾸", "수정", "고치", "다시", "아니야", "변경"])
+
+
+def _wants_scene_draft(text: str) -> bool:
+    compact = text.replace(" ", "").lower()
+    write_words = ["써", "작성", "집필", "원고", "초고", "초안", "대사", "이어"]
+    scene_words = ["장면", "씬", "scene", "이부분", "이조각", "이걸", "여기", "지금", "이어서", "계속"]
+    if any(word in compact for word in ["전체구조", "구조보기", "쪼개", "나눠", "분할"]):
+        return False
+    return any(word in compact for word in write_words) and (
+        any(word in compact for word in scene_words) or bool(re.search(r"\d+(?:\.\d+)+", compact))
+    )
+
+
+def _wants_continue_draft(text: str) -> bool:
+    compact = text.replace(" ", "").lower()
+    return compact in {
+        "계속",
+        "계속써",
+        "이어써",
+        "이어서",
+        "더써",
+        "좋아계속",
+        "방금거계속",
+        "방금것계속",
+    } or any(word in compact for word in ["방금장면", "방금씬", "이전장면"])
 
 
 def _wants_structure(text: str) -> bool:

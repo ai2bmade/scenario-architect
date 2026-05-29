@@ -99,6 +99,22 @@ class Database:
                 (project_id,),
             )
 
+    def update_section_body(self, section_id: int, body: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE project_sections SET body = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (body, section_id),
+            )
+            row = conn.execute(
+                "SELECT project_id FROM project_sections WHERE id = ?",
+                (section_id,),
+            ).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (row["project_id"],),
+                )
+
     def sections(self, project_id: int, types: Iterable[str] | None = None) -> list[sqlite3.Row]:
         with self._connect() as conn:
             if not types:
@@ -122,4 +138,3 @@ class Database:
     def notes(self, project_id: int) -> list[sqlite3.Row]:
         with self._connect() as conn:
             return list(conn.execute("SELECT * FROM consistency_notes WHERE project_id = ? ORDER BY id", (project_id,)))
-
