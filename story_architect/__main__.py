@@ -158,7 +158,7 @@ HELP = """Story Architect
 /ask 요청 - 현재 설계를 바탕으로 AI와 상의
 /export - 전체 설계 복사본 보기
 
-평소에는 명령어 없이 그냥 말하면 됩니다. 예: 1.2 장면 이어 써줘, 방금 장면을 더 차갑게 바꿔줘.
+평소에는 명령어 없이 그냥 말하면 됩니다. 예: 오프닝 장면 이어 써줘, 방금 장면을 더 차갑게 바꿔줘.
 """
 
 
@@ -226,7 +226,7 @@ async def plan(message: Message) -> None:
     _ensure_story_grid(project_id)
     interviews[message.from_user.id] = InterviewState(mode="workspace", project_id=project_id, active_piece="1.1")
     await message.answer(
-        "기/승/전/결을 각각 20개 장면 슬롯으로 깔았어요. 이제 1.1부터 실제 장면으로 내려가며 같이 쓰면 됩니다."
+        "기/승/전/결을 각각 20개 장면 슬롯으로 깔았어요. 이제 원하는 장면부터 말로 집어가며 같이 쓰면 됩니다."
     )
 
 
@@ -371,20 +371,20 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
         if state.active_piece:
             await _start_split(message, project_id, state.active_piece)
         else:
-            await message.answer("어느 조각부터 쪼갤까요? 예: 결부터, 1부터, 2.3부터")
+            await message.answer("어느 부분부터 쪼갤까요? 예: 결부터, 오프닝부터, 관계 균열부터")
         return
 
     if action == "select":
-        await message.answer("어느 조각으로 갈까요? 예: 결부터, 전으로 가자, 1.2로 가자")
+        await message.answer("어느 부분으로 갈까요? 예: 결부터, 전으로 가자, 오프닝으로 가자")
         return
 
     if action == "revise":
         piece = _find_piece(project_id, state.active_piece) if state.active_piece else None
         if not piece:
-            await message.answer("어느 조각을 바꿀까요? 예: 1.2 수정, 결 수정")
+            await message.answer("어느 부분을 바꿀까요? 예: 오프닝 수정, 결말 수정")
             return
         state.mode = "awaiting_revision"
-        await message.answer(f"{piece['title']}을 어떻게 바꿀까요? 바꾸고 싶은 방향을 그대로 말해주세요.")
+        await message.answer(f"{_public_piece_title(piece)}을 어떻게 바꿀까요? 바꾸고 싶은 방향을 그대로 말해주세요.")
         return
 
     if action == "structure":
@@ -402,10 +402,10 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
     if _wants_change(text):
         piece = _find_piece(project_id, state.active_piece) if state.active_piece else None
         if not piece:
-            await message.answer("어느 조각을 바꿀까요? 예: 1.2 수정, 결 수정")
+            await message.answer("어느 부분을 바꿀까요? 예: 오프닝 수정, 결말 수정")
             return
         state.mode = "awaiting_revision"
-        await message.answer(f"{piece['title']}을 어떻게 바꿀까요? 바꾸고 싶은 방향을 그대로 말해주세요.")
+        await message.answer(f"{_public_piece_title(piece)}을 어떻게 바꿀까요? 바꾸고 싶은 방향을 그대로 말해주세요.")
         return
 
     if "추천" in normalized:
@@ -413,7 +413,8 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
         return
 
     if _wants_scene_draft(text):
-        selector = _selector_from_text(text) or state.active_piece
+        mentioned_piece = _piece_mentioned_in_text(project_id, text)
+        selector = _selector_from_text(text) or (mentioned_piece["number"] if mentioned_piece else state.active_piece)
         await _write_scene_draft(message, project_id, selector, text)
         return
 
@@ -423,21 +424,22 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
 
     if "부터" in normalized:
         selector = _selector_from_text(text)
-        piece = _find_piece(project_id, selector)
+        piece = _find_piece(project_id, selector) or _piece_mentioned_in_text(project_id, text)
         if piece:
             state.active_piece = piece["number"]
-            await message.answer(f"좋아요. {piece['title']}부터 잡아볼게요. 계속 말해 주세요.")
+            await message.answer(f"좋아요. {_public_piece_title(piece)}부터 잡아볼게요. 계속 말해 주세요.")
             return
 
     if _wants_split(text):
-        selector = _selector_from_text(text) or state.active_piece
+        mentioned_piece = _piece_mentioned_in_text(project_id, text)
+        selector = _selector_from_text(text) or (mentioned_piece["number"] if mentioned_piece else state.active_piece)
         await _start_split(message, project_id, selector)
         return
 
-    piece = _find_piece(project_id, _selector_from_text(text))
+    piece = _find_piece(project_id, _selector_from_text(text)) or _piece_mentioned_in_text(project_id, text)
     if piece:
         state.active_piece = piece["number"]
-        await message.answer(f"{piece['title']}을 선택했어요. 이 조각을 어떻게 다듬을까요?")
+        await message.answer(f"{_public_piece_title(piece)}을 선택했어요. 이 부분을 어떻게 다듬을까요?")
         return
 
     await _ai_conversation(message, project_id, text)
@@ -446,13 +448,12 @@ async def _handle_workspace_text(message: Message, state: InterviewState, projec
 async def _write_scene_draft(message: Message, project_id: int, selector: str, request: str) -> None:
     piece = _find_piece(project_id, selector)
     if not piece:
-        await message.answer("어느 장면을 쓸까요? 예: 1.1 장면 써줘, 지금 장면 대사까지 써줘")
+        await message.answer("어느 장면을 쓸까요? 예: 오프닝 장면 써줘, 지금 장면 대사까지 써줘")
         return
 
     if "." not in piece["number"]:
         await message.answer(
-            f"{piece['title']}은 큰 막이에요. 실제 원고는 1.1 같은 장면 번호로 쓰는 편이 좋아요.\n"
-            f"예: {piece['number']}.1 장면 써줘"
+            f"{_public_piece_title(piece)}은 큰 막이에요. 그 안의 어떤 장면부터 쓸지 말로 골라 주세요. 예: 오프닝 장면, 첫 실패 장면, 관계 균열 장면"
         )
         return
 
@@ -465,12 +466,14 @@ async def _write_scene_draft(message: Message, project_id: int, selector: str, r
         message.from_user.id,
         project_id,
         (
-            "아래 번호 조각을 실제 시나리오 원고 초안으로 작성해라. 설계 조언이나 질문으로 끝내지 말고, "
+            "아래 내부 장면 슬롯을 실제 시나리오 원고 초안으로 작성해라. 설계 조언이나 질문으로 끝내지 말고, "
             "작가가 바로 복사해 고칠 수 있는 장면 본문을 써라.\n\n"
-            f"장면 번호와 제목: {piece['title']}\n"
+            f"내부 장면 위치: {piece['title']}\n"
+            f"사용자에게 보일 장면 이름: {_public_piece_title(piece)}\n"
             f"현재 설계 내용:\n{piece['body']}\n\n"
             f"작가의 추가 지시:\n{request}\n\n"
             "작성 규칙:\n"
+            "- 내부 번호를 본문이나 설명에 쓰지 않는다.\n"
             "- 한국 시나리오 문체로 쓴다.\n"
             "- 장면 제목, 지문, 행동, 짧은 대사를 포함한다.\n"
             "- 인물의 성격과 감정은 설명하지 말고 행동과 선택으로 보여준다.\n"
@@ -489,13 +492,13 @@ async def _write_scene_draft(message: Message, project_id: int, selector: str, r
 async def _start_split(message: Message, project_id: int, selector: str) -> None:
     piece = _find_piece(project_id, selector)
     if not piece:
-        await message.answer("어느 조각을 쪼갤까요? 예: /split 1 또는 /split 결")
+        await message.answer("어느 부분을 쪼갤까요? 예: 오프닝, 관계 균열, 결말")
         return
     state = InterviewState(mode="awaiting_split", project_id=project_id, active_piece=piece["number"])
     interviews[message.from_user.id] = state
     await message.answer(
-        f"{piece['title']}을 다시 4개 조각으로 나눌게요.\n\n"
-        "기/승/전/결 같은 큰 막은 이미 20개 슬롯이 있으니, 보통은 1.7 같은 개별 슬롯을 더 쪼개면 좋아요.\n"
+        f"{_public_piece_title(piece)}을 다시 4개 조각으로 나눌게요.\n\n"
+        "기/승/전/결 같은 큰 막은 이미 여러 장면 슬롯이 있으니, 보통은 특정 장면 하나를 더 쪼개면 좋아요.\n"
         "직접 4줄로 써도 되고, '초안'이라고 보내면 제가 먼저 제안할게요.\n"
         "중간에 마음이 바뀌면 '바꾸자'라고 말해도 됩니다."
     )
@@ -515,7 +518,7 @@ async def _handle_split_answer(message: Message, state: InterviewState) -> None:
 
     if _wants_change(text):
         state.mode = "awaiting_revision"
-        await message.answer(f"좋아요. {piece['title']}을 어떤 방향으로 바꿀까요?")
+        await message.answer(f"좋아요. {_public_piece_title(piece)}을 어떤 방향으로 바꿀까요?")
         return
 
     if text in {"초안", "제안", "먼저 써줘"}:
@@ -523,7 +526,7 @@ async def _handle_split_answer(message: Message, state: InterviewState) -> None:
             message.from_user.id,
             project_id,
             (
-                f"{piece['title']}을 4개의 하위 조각으로 나눠라. "
+                f"{_public_piece_title(piece)}을 4개의 하위 조각으로 나눠라. "
                 "각 조각은 장면으로 보이는 행동 중심 문장이어야 한다. "
                 "대사로 설명하지 말고 행동, 선택, 상황으로 드러내라. "
                 "복선, 위기 심화, 캐릭터 일관성 경고를 포함하라."
@@ -545,8 +548,7 @@ async def _handle_split_answer(message: Message, state: InterviewState) -> None:
         active_piece=child_numbers[0],
     )
     await message.answer(
-        f"{piece['title']}을 {', '.join(child_numbers)}로 쪼갰어요. "
-        f"이제 {child_numbers[0]}부터 쓰거나, 원하는 번호로 바로 이동할 수 있어요."
+        f"{_public_piece_title(piece)}을 더 작은 조각들로 쪼갰어요. 이제 원하는 부분을 말로 골라 바로 이어갈 수 있어요."
     )
 
 
@@ -564,10 +566,10 @@ async def _handle_revision_answer(message: Message, state: InterviewState) -> No
         message.from_user.id,
         project_id,
         (
-            f"다음 조각을 사용자의 수정 요청에 맞게 다시 설계해라.\n\n"
-            f"조각: {piece['title']}\n기존 내용:\n{piece['body']}\n\n"
+            f"다음 내부 조각을 사용자의 수정 요청에 맞게 다시 설계해라.\n\n"
+            f"내부 조각: {piece['title']}\n사용자에게 보일 이름: {_public_piece_title(piece)}\n기존 내용:\n{piece['body']}\n\n"
             f"수정 요청:\n{request}\n\n"
-            "수정 이유와 컨시스턴시 경고가 있으면 함께 적어라."
+            "수정 이유와 컨시스턴시 경고가 있으면 함께 적어라. 내부 번호는 사용자에게 쓰지 마라."
         ),
     )
     db.update_section_body(int(piece["id"]), result)
@@ -585,9 +587,9 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
     state = interviews.get(message.from_user.id)
     active_piece = _find_piece(project_id, state.active_piece) if state and state.active_piece else None
     active_note = ""
-    if active_piece:
+    if active_piece and _references_active_piece(task):
         active_note = (
-            f"현재 작업 위치: {active_piece['title']}\n"
+            f"현재 작업 위치: {_public_piece_title(active_piece)}\n"
             f"현재 조각 내용:\n{active_piece['body']}\n\n"
         )
     macro_note = (
@@ -595,10 +597,12 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
         "사용자가 장면을 써달라고 하거나 '계속', '이어 써', '방금 것 더'처럼 말하면 실제 원고를 쓴다. 설계 설명만 하고 멈추지 않는다.\n"
         "'만들고 있어요', '수정안을 만들고 있어요' 같은 상태 알림 문장으로 시작하지 않는다.\n"
         "답변 뒤에 번호 메뉴나 사용법 안내를 붙이지 않는다.\n"
+        "현재 작업 위치는 사용자가 '이 장면', '여기', '계속', 특정 장면처럼 분명히 참조할 때만 사용한다. 일반적인 구조 지시를 특정 오프닝 장면으로 끌고 가지 않는다.\n"
+        "내부 번호는 사용자에게 노출하지 않는다. 장면은 '기 - 오프닝 이미지'처럼 자연어 이름으로 부른다.\n"
         "중요: 기/승/전/결은 단일 장면이 아니라 각각 20개 안팎의 장면 슬롯으로 이루어진 큰 막이다.\n"
-        "'기 써줘'는 1.1~1.20 전체 구조를 설계하거나 수정하라는 뜻으로 해석하고, 한 장면처럼 쓰지 마라.\n"
+        "'기 써줘'는 기 전체의 여러 장면 슬롯을 설계하거나 수정하라는 뜻으로 해석하고, 한 장면처럼 쓰지 마라.\n"
         "'기승전결 요약', '큰 구조', '전체 흐름' 요청은 4개 장면으로 쓰지 말고, 각 막의 20개 슬롯 또는 큰 덩어리별 흐름으로 답한다.\n"
-        "개별 장면은 1.7 같은 번호로 다룬다. 먼저 큰 슬롯을 잡고, 필요할 때 그 슬롯을 4개로 더 쪼갠다.\n\n"
+        "개별 장면은 내부적으로만 슬롯으로 다룬다. 먼저 큰 슬롯을 잡고, 필요할 때 그 슬롯을 4개로 더 쪼갠다.\n\n"
         "톤: 극단적인 선악, 기적, 저주, 천사/악마 같은 상징 대비를 피하고 현실적인 작은 사건과 생활감 있는 갈등을 우선한다.\n\n"
     )
     result = await story_ai.generate(
@@ -614,6 +618,7 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
             "- 필요하면 영향받는 조각, 장면화 제안, 컨시스턴시 경고를 자연스럽게 섞는다.\n"
             "- 매번 번호 목록으로 길게 쓰지 않는다.\n"
             "- 사용법 메뉴를 붙이지 않는다.\n"
+            "- 내부 번호를 쓰지 않는다.\n"
             "- 사용자가 숫자 하나만 말했다고 해서 자동으로 기/승/전/결 중 하나로 이동했다고 단정하지 않는다.\n"
             "- 마지막에는 다음에 같이 정할 질문 1개만 짧게 붙인다.\n\n"
             "작가가 순서를 지정했다면 그 순서를 존중하고, 멋대로 기승전결 순서로 되돌아가지 마라."
@@ -626,14 +631,14 @@ async def _ai_conversation(message: Message, project_id: int, task: str) -> None
 
 async def _send_next_menu(message: Message, project_id: int, active_piece: str = "") -> None:
     active = _find_piece(project_id, active_piece) if active_piece else None
-    active_line = f"지금은 {active['title']}을 보고 있어요." if active else "아직 보고 있는 조각은 없어요."
+    active_line = f"지금은 {_public_piece_title(active)}을 보고 있어요." if active else "아직 보고 있는 조각은 없어요."
     await message.answer(
         f"{active_line}\n\n"
         "이제 이렇게 말하면 돼요.\n"
         "- 이 장면을 실제 원고로 써줘\n"
-        "- 1.7 장면을 대사까지 써줘\n"
+        "- 오프닝 장면을 대사까지 써줘\n"
         "- 이 조각을 더 쪼개자\n"
-        "- 결부터 잡자 / 전으로 가자 / 1.2로 가자\n"
+        "- 결부터 잡자 / 전으로 가자 / 오프닝으로 가자\n"
         "- 이 장면을 더 위험하게 바꾸자\n"
         "- 전체 구조 보여줘\n"
         "- 다음에 뭘 물어봐야 할지 추천해줘\n\n"
@@ -650,7 +655,7 @@ async def _recommend_next(message: Message, project_id: int) -> None:
     await _ai_conversation(
         message,
         project_id,
-        "현재 설계에서 다음에 어느 번호 조각을 쪼개거나 수정하면 좋을지 3가지로 추천해줘.",
+        "현재 설계에서 다음에 어느 장면 덩어리를 쪼개거나 수정하면 좋을지 3가지로 추천해줘. 내부 번호는 쓰지 말고 자연어 장면 이름으로 말해줘.",
     )
 
 
@@ -668,10 +673,10 @@ async def _ask_for_project(message: Message) -> None:
 def _ensure_root_pieces(project_id: int) -> None:
     existing = {_parse_piece_title(row["title"])[0] for row in db.sections(project_id, ["piece"])}
     root_bodies = {
-        "1": "기: 1.1~1.20으로 이루어진 큰 막. 인물의 욕망, 결핍, 관계, 세계의 규칙을 행동으로 보여준다.",
-        "2": "승: 2.1~2.20으로 이루어진 큰 막. 벗어나려 할수록 더 큰 위기와 선택으로 들어간다.",
-        "3": "전: 3.1~3.20으로 이루어진 큰 막. 관계와 복선이 뒤집히고 결핍의 대가가 커진다.",
-        "4": "결: 4.1~4.20으로 이루어진 큰 막. 미리 심은 복선과 선택으로 결말의 감정을 회수한다.",
+        "1": "기: 여러 장면 슬롯으로 이루어진 큰 막. 인물의 욕망, 결핍, 관계, 세계의 규칙을 행동으로 보여준다.",
+        "2": "승: 여러 장면 슬롯으로 이루어진 큰 막. 벗어나려 할수록 더 큰 위기와 선택으로 들어간다.",
+        "3": "전: 여러 장면 슬롯으로 이루어진 큰 막. 관계와 복선이 뒤집히고 결핍의 대가가 커진다.",
+        "4": "결: 여러 장면 슬롯으로 이루어진 큰 막. 미리 심은 복선과 선택으로 결말의 감정을 회수한다.",
     }
     for number, label in ROOT_PIECES:
         if number not in existing:
@@ -725,15 +730,27 @@ def _find_piece(project_id: int, selector: str) -> dict[str, str] | None:
     return None
 
 
+def _piece_mentioned_in_text(project_id: int, text: str) -> dict[str, str] | None:
+    compact = text.replace(" ", "")
+    candidates = []
+    for piece in _pieces(project_id):
+        label = piece["label"].replace(" ", "")
+        if label and label in compact:
+            candidates.append(piece)
+    if not candidates:
+        return None
+    return sorted(candidates, key=lambda piece: (piece["number"].count("."), len(piece["label"])), reverse=True)[0]
+
+
 def _structure_text(project_id: int) -> str:
     pieces = _pieces(project_id)
     if not pieces:
-        return "아직 번호 조각이 없어요. /plan 으로 시작해 주세요."
+        return "아직 구조가 없어요. /plan 으로 시작해 주세요."
     lines = ["현재 구조 (기/승/전/결, 각 20개 장면 슬롯):"]
     for piece in pieces:
         indent = "  " * (piece["number"].count("."))
         first = piece["body"].splitlines()[0] if piece["body"] else ""
-        lines.append(f"{indent}{piece['title']} - {first[:70]}")
+        lines.append(f"{indent}{_public_piece_title(piece)} - {first[:70]}")
     return "\n".join(lines)
 
 
@@ -742,6 +759,16 @@ def _parse_piece_title(title: str) -> tuple[str, str]:
     if not match:
         return "", title
     return match.group(1), match.group(2)
+
+
+def _public_piece_title(piece: dict[str, str]) -> str:
+    number = piece.get("number", "")
+    label = piece.get("label", "") or piece.get("title", "")
+    act_labels = dict(ROOT_PIECES)
+    if "." not in number:
+        return label
+    act = act_labels.get(number.split(".")[0], "")
+    return f"{act} - {label}" if act else label
 
 
 def _number_key(number: str) -> tuple[int, ...]:
@@ -820,6 +847,27 @@ def _wants_continue_draft(text: str) -> bool:
         "방금거계속",
         "방금것계속",
     } or any(word in compact for word in ["방금장면", "방금씬", "이전장면"])
+
+
+def _references_active_piece(text: str) -> bool:
+    compact = text.replace(" ", "").lower()
+    if re.search(r"\d+\.\d+(?:\.\d+)*", compact):
+        return True
+    return any(
+        word in compact
+        for word in [
+            "이장면",
+            "이씬",
+            "이조각",
+            "이부분",
+            "여기",
+            "방금",
+            "계속",
+            "이어",
+            "대사",
+            "원고",
+        ]
+    )
 
 
 def _wants_structure(text: str) -> bool:

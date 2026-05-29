@@ -24,7 +24,7 @@ def load_config() -> Config:
         telegram_bot_token=_required("TELEGRAM_BOT_TOKEN"),
         allowed_telegram_ids=allowed_ids,
         openai_api_key=os.getenv("OPENAI_API_KEY") or None,
-        openai_model=os.getenv("OPENAI_MODEL", "gpt-4.1"),
+        openai_model=os.getenv("OPENAI_MODEL", "gpt-5-mini"),
         database_path=os.getenv("DATABASE_PATH", "/app/data/story_architect.sqlite3"),
     )
 
@@ -34,4 +34,3 @@ def _required(name: str) -> str:
     if not value:
         raise RuntimeError(f"Missing required environment variable: {name}")
     return value
-
