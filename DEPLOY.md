@@ -8,7 +8,7 @@ Copy `.env.example` to `.env` and fill:
 TELEGRAM_BOT_TOKEN=
 ALLOWED_TELEGRAM_IDS=
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-4.1
+OPENAI_MODEL=gpt-5-mini
 DATABASE_PATH=./data/story_architect.sqlite3
 ```
 
@@ -40,7 +40,6 @@ Production environment variables:
 TELEGRAM_BOT_TOKEN=
 ALLOWED_TELEGRAM_IDS=
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-4.1
+OPENAI_MODEL=gpt-5-mini
 DATABASE_PATH=/app/data/story_architect.sqlite3
 ```
-
